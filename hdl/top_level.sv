@@ -16,7 +16,7 @@ module top_level(
 	//output logic [3:0] ss1_an
 );
 	// switch indicator
-	assign led = sw; 
+	assign led[15:1] = sw[15:1]; 
 	
 	// system reset
 	logic sys_rst; 
@@ -74,14 +74,17 @@ module top_level(
 	// image sprite locations 
 	logic [10:0] x_com;
 	logic [9:0] y_com; 
-	logic pop;
+	logic popl;
+	assign led[0] = popl;
 
 	// update center of mass  
 	always_ff @(posedge clk_pixel) begin
 		if(sys_rst) begin
 			x_com <= 0; 
 			y_com <= 0; 
-		end if(sig_btn_1) begin 
+		end if(sig_btn_1) begin
+			popl <= v_count[3] && h_count[1];
+
 			if(active_draw && h_count < 1024 && v_count < 464) begin 
 				x_com <= h_count; 
 				y_com <= v_count;
@@ -106,9 +109,10 @@ module top_level(
 		.pixel_clk(clk_pixel),
 		.rst(sys_rst),
 		.h_count(h_count), 
-		.v_count(v_count),
+		.v_count(v_count),	
 		.x(sprite_x), 
 		.y(sprite_y), 
+		.pop(popl),
 		.pixel_red(img_red), 
 		.pixel_green(img_green), 
 		.pixel_blue(img_blue)
