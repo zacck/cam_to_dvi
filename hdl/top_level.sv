@@ -59,6 +59,18 @@ module top_level(
 
 	logic [7:0] img_red, img_blue, img_green;
 
+	// Debounce btn 1
+	logic sig_btn_1;
+	debounce btn1_db(
+		.clk(clk_pixel), 
+		.rst(sys_rst),
+		.in(btn[1]),
+		/* verilator lint_off PINCONNECTEMPTY */
+		.out(),
+		/* verilator lint_on PINCONNECTEMPTY */
+		.on_up(sig_btn_1)
+	);
+
 	// image sprite locations 
 	logic [10:0] x_com;
 	logic [9:0] y_com; 
@@ -69,8 +81,11 @@ module top_level(
 		if(sys_rst) begin
 			x_com <= 0; 
 			y_com <= 0; 
-		end if(btn[1]) begin 
-			// random popcat showing
+		end if(sig_btn_1) begin 
+			if(active_draw && h_count < 1024 && v_count < 464) begin 
+				x_com <= h_count; 
+				y_com <= v_count;
+			end
 		end 
 	end
 
