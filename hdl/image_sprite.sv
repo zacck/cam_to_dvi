@@ -15,7 +15,8 @@ module image_sprite #(
 		input wire pixel_clk,
 		input wire rst, 
 		input wire [10:0] x, h_count,
-		input wire [9:0] y, v_count, 
+		input wire [9:0] y, v_count,
+		input wire pop,
 		output logic [7:0] pixel_red, 
 		output logic [7:0] pixel_green, 
 		output logic [7:0] pixel_blue
@@ -23,8 +24,9 @@ module image_sprite #(
 
 
 	// get ROM location
-	logic [$clog2(WIDTH*HEIGHT)-1: 0] image_addr;
-	assign image_addr = (h_count - x) + ((v_count - y) * WIDTH); 
+	logic [$clog2(WIDTH*512)-1: 0] image_addr;
+	assign image_addr = pop ?  ((h_count - x) + ((v_count - y) * WIDTH)) : ((h_count - x) + ((v_count - y) * WIDTH)) + (HEIGHT * WIDTH);
+
 	logic [7:0] pallet_addr;
 	logic [23:0] color_out;
 
@@ -53,7 +55,7 @@ module image_sprite #(
 
 	xilinx_single_port_ram_read_first #(
 		.RAM_WIDTH(8),
-		.RAM_DEPTH(525_288), 
+		.RAM_DEPTH(1_048_576), 
 		.RAM_PERFORMANCE("HIGH_PERFORMANCE"), 
 		.INIT_FILE(`FPATH(image.mem))
 	) image_rom (
