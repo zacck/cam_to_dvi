@@ -14,6 +14,12 @@ module top_level(
 	//output logic [6:0] ss1_c,
 	//output logic [3:0] ss0_an,
 	//output logic [3:0] ss1_an
+	
+	//Indicators
+	output logic [2:0] rgb0,
+	output logic [6:0] ss0_c,
+	output logic [3:0] ssc0_an,
+	output logic [3:0] ssc1_an
 );
 	// switch indicator
 	assign led[15:1] = sw[15:1]; 
@@ -69,15 +75,49 @@ module top_level(
 		.out(),
 		/* verilator lint_on PINCONNECTEMPTY */
 		.on_up(sig_btn_1)
+	assign channel_sel = sw[3:1]; 
+	// * 3'b000: green
+	// * 3'b001: red
+	// * 3'b010: blue
+	// * 3'b011: not valid
+	// * 3'b100: y (luminance)
+	// * 3'b101: Cr (Chroma Red)
+	// * 3'b110: Cb (Chroma Blue)
+	// * 3'b111: not valid
+	//Channel Select: Takes in the full RGB and YCrCb inew_frameormation and
+	// chooses one of them to output as an 8 bit value
+	channel_select mcs(
+		.select(channel_sel),
+		.r(fb_red), 
+		.g(fb_green),
+		.b(fb_blue), 
+		.y(y),
+		.cr(cr), 
+		.cb(cb), 
+		.selected_channel(selected_channel)
 	);
 
-	// image sprite locations 
-	logic [10:0] x_com;
-	logic [9:0] y_com; 
-	logic popl;
-	assign led[0] = popl;
+	// threshold values 
+	assign lower_threshold = {sw[11:8], 4'b0};
+	assign upper_threshold = {sw[15:12],4'b0};
+
 
 	// update center of mass  
+
+	// Indicate masks and channels using seven segment
+	logic [6:0] ss_c; 
+
+	cam_to_dvi_ssc mctds(
+		.clk(clk_pixel), 
+		.rst(sys_rst_pixel), 
+		.lower_threshold(lower_threshold),
+		.upper_threshold(upper_threshold), 
+		.channel_select(channel_sel),
+		.cathode(ss_c), 
+		.anode({ssc0_an, ssc1_an})
+	);
+	assign ss0_c = ss_c;
+
 	always_ff @(posedge clk_pixel) begin
 		if(sys_rst) begin
 			x_com <= 0; 
@@ -184,5 +224,15 @@ module top_level(
 	//assign ss0_c = 0;
 	//assign ss1_c = 0;
 
+	// debug signals 
+	assign rgb0[0] = crw.bus_active; 
+	assign rgb0[2] = ~clk_camera_locked; 
+	assign rgb0[1] = 0; 
+
+	assign led[0] = cam_h_sync_buf[0];
+	assign led[1] = cam_v_sync_buf[0];
+	assign led[2] = cam_pclk_buf[0]; 
+	assign led[3] = cr_init_valid;
+	assign led[4] = cr_init_ready; 
 endmodule 
 `default_nettype wire
