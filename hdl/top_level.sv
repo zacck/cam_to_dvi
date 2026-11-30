@@ -31,12 +31,16 @@ module top_level(
 	localparam CAMERA_SETTINGS_FILE  = "rom.mem";
 	
 	// system reset
-	logic sys_rst; 
-	assign sys_rst = btn[0];
+	logic sys_rst_camera;
+	logic sys_rst_pixel;
 
 	//Clocking 
 	logic clk_pixel, clk_5x;
 	logic locked; 
+	logic clk_camera;
+	logic clk_xc;
+	logic clk_camera_locked;
+	logic clk_100_passthrough;
 
 	// generate hdmi clock
 	hdmi_clk_wiz_720p hdmicw (
@@ -44,43 +48,222 @@ module top_level(
 		.clk_tmds(clk_5x),
 		.reset(0), 
 		.locked(locked), 
-		.clk_ref(clk_100mhz)
+		.clk_ref(clk_100_passthrough)
 	);
 
-	// video signals 
+	//generate camera clocking 
+	//200MHz for sampling cameras 50MHZ pclk
+	fast_clk_wiz camcw(
+		.clk_in1(clk_100mhz), 
+		.clk_camera(clk_camera), 
+		.locked(clk_camera_locked), 
+		.clk_xc(clk_xc), 
+		.clk_100(clk_100_passthrough), 
+		.reset(0)
+	);
+
+	// Drive camera xclk
+	assign cam_xclk = clk_xc;
+
+	// Input from the Camera
+	// Use synchronizers for metastability
+	logic [7:0] 	camera_d_buf[1:0];
+	logic		cam_h_sync_buf[1:0]; 
+	logic 		cam_v_sync_buf[1:0]; 
+	logic		cam_pclk_buf[1:0]; 
+	logic 		sys_rst_camera_buf[1:0];
+	logic 		sys_rst_pixel_buf[1:0];
+
+	always_ff @(posedge clk_pixel) begin
+		sys_rst_pixel_buf  <= {btn[0], sys_rst_pixel_buf[1]};
+	end
+
+	assign sys_rst_pixel = sys_rst_pixel_buf[0];
+
+	/*		
+	always_ff @(posedge clk_camera) begin 
+		camera_d_buf <= {camera_d, camera_d_buf[1]}; 
+		cam_pclk_buf <= {cam_pclk, cam_pclk_buf[1]};
+		cam_h_sync_buf <= {cam_h_sync, cam_h_sync_buf[1]};
+		cam_v_sync_buf <= {cam_v_sync, cam_v_sync_buf[1]};
+		sys_rst_camera_buf <= {btn[0], sys_rst_camera_buf[1]};
+	end
+	*/
+	
+
+		
+	fake_camera fc
+	(
+		.clk(clk_camera), 
+		.rst(sys_rst_camera), 
+		.camera_hsync(cam_h_sync_buf[0]),
+		.camera_vsync(cam_v_sync_buf[0]),
+		.camera_data(camera_d_buf[0]), 
+		.camera_pclk(cam_pclk_buf[0])
+	);
+	
+
+
+
+	assign sys_rst_camera = sys_rst_camera_buf[0] || !clk_camera_locked; 
+
+	logic [10:0] camera_h_count; 
+	logic [9:0] camera_v_count; 
+	logic [15:0] camera_pixel;
+	logic camera_valid; 
+
+	//Hook up pixel reconstructor
+	pixel_reconstruct b2p(
+		.clk(clk_camera), 
+		.rst(sys_rst_camera), 
+		.camera_pclk(cam_pclk_buf[0]), 
+		.camera_h_sync(cam_h_sync_buf[0]), 
+		.camera_v_sync(cam_v_sync_buf[0]),
+		.camera_data(camera_d_buf[0]), 
+		.pixel_valid(camera_valid), 
+		.pixel_h_count(camera_h_count), 
+		.pixel_v_count(camera_v_count), 
+		.pixel_data(camera_pixel)
+	);
+
+
+	// RAM for a frame buffer
+	// To allow for separation of clock domains 
+	// To make it easier to downsample the image
+	localparam FB_DEPTH = 320 * 180; 
+	localparam FB_SIZE = $clog2(FB_DEPTH); 
+	logic [FB_SIZE-1:0] addra; // write addr for FB  
+
+	logic valid_camera_mem;  //enable pixel data to FB 
+	logic [15:0] camera_mem; // actual pixel data to FB
+
+	//Down sample data
+	// only take pixels that are a factor of 4 
+	// to reduce image to 320 * 180
+	logic sample_x_count;
+	logic sample_y_count;
+	always_ff @(posedge clk_camera) begin
+		if(sys_rst_camera) begin 
+			sample_x_count <= 4; 
+			sample_y_count <= 4;
+			addra <= 0;
+			valid_camera_mem <= 0;
+		end else begin
+			if((camera_h_count == sample_x_count) && (camera_v_count == sample_y_count)) begin
+				valid_camera_mem <= 1; 
+				camera_mem <= camera_pixel;
+			end else begin 
+				valid_camera_mem <= 0; 
+			end
+			if(valid_camera_mem) begin 	
+				if(sample_y_count == 180) begin 
+				/* We are at the end of the frame 
+				 * reset addra and sample_y_count
+				 * sample_x_count*/
+					addra <= 0;
+					sample_y_count <= 4;
+					sample_x_count <= 4;
+				end else if (sample_x_count == 320) begin
+				/* We are the end of a line
+				* Reset sample_h_count 
+				* increment sample_y_count
+				*/
+					addra <= addra + 1'b1;
+					sample_x_count <= 4; 
+					sample_y_count <= sample_y_count + 4;
+				end else begin
+				/* we are within a line 
+				* increment addr 
+				* increment sample_h_count
+				*/
+					sample_x_count <= sample_x_count + 4; 
+					addra <= addra + 1'b1; 
+				end 
+			end
+		end
+	end 
+
+
+	//RAM to write to FrameBuffer
+	xilinx_true_dual_port_read_first_2_clock_ram #(
+		.RAM_WIDTH(16), 
+		.RAM_DEPTH(FB_DEPTH)
+	) frame_buffer (
+		.addra(addra), 
+		.clka(clk_camera), 
+		.wea(valid_camera_mem), 
+		.dina(camera_mem), 
+		.ena(1'b1), 
+		.regcea(1'b1), 
+		.rsta(sys_rst_camera), 
+		.douta(), // we dont read from this side
+		.addrb(addrb), // lookup pixel
+		.dinb(16'b0), 
+		.clkb(clk_pixel), 
+		.web(1'b0), 
+		.enb(1'b1), 
+		.rstb(sys_rst_pixel), 
+		.regceb(1'b1), 
+		.doutb(frame_buff_raw)
+	);
+
+
+	// Read out of the FrameBuffer for the screen 
+	logic [15:0] frame_buff_raw; // 565 pixel 
+	logic [FB_SIZE-1:0] addrb; //what address to read from 
+	logic good_addrb; // is the read address valid
+
+	// video signal counts 
 	logic [10:0] h_count; 
 	logic [9:0] v_count; 
-	logic v_sync; 
-	logic h_sync; 
-	logic active_draw; 
-	logic new_frame; 
-	logic [5:0] frame_count; 
 
 
-	// video signal generator
-	video_sig_gen vsg(
-		.pixel_clk(clk_pixel),
-		.rst(sys_rst), 
-		.h_count(h_count), 
-		.v_count(v_count), 
-		.h_sync(h_sync), 
-		.v_sync(v_sync), 
-		.active_draw(active_draw),
-		.frame_count(frame_count)
-	); 
+	// scale pixel location from HDMI to FB
+	always_ff @(posedge clk_pixel) begin 
+		addrb <= h_count + (320 * v_count);
+		good_addrb <= (h_count < 320) && (v_count < 180);
+	end 
 
-	logic [7:0] img_red, img_blue, img_green;
 
-	// Debounce btn 1
-	logic sig_btn_1;
-	debounce btn1_db(
+	// split 565 pixel into 3 8bit colors
+	logic [7:0] fb_red, fb_green, fb_blue; 
+	always_ff @(posedge clk_pixel) begin 
+		fb_red <= good_addrb ? {frame_buff_raw[15:11],3'b0} : 8'b0;
+		fb_green <= good_addrb ? {frame_buff_raw[10:5], 2'b0} : 8'b0; 
+		fb_blue <= good_addrb ? {frame_buff_raw[4:0], 3'b0} : 8'b0; 
+	end
+
+	// Process pixels before hdmi
+	// RGB to YCrCb
+	logic [9:0] y_full, cr_full, cb_full;
+	
+	// bottom of y, cr, cb
+	logic [7:0] y, cr, cb;
+	rgb_to_ycrcb rgbtoycrcb_m(
 		.clk(clk_pixel), 
-		.rst(sys_rst),
-		.in(btn[1]),
-		/* verilator lint_off PINCONNECTEMPTY */
-		.out(),
-		/* verilator lint_on PINCONNECTEMPTY */
-		.on_up(sig_btn_1)
+		.r(fb_red), 
+		.g(fb_green),
+		.b(fb_blue),
+		.y(y_full), 
+		.cr(cr_full), 
+		.cb(cb_full)
+	);
+
+	//lower 8s 
+	assign y = y_full[7:0]; 
+	assign cr = {!cr_full[7], cr_full[6:0]}; 
+	assign cb = {!cb_full[7], cb_full[6:0]};
+
+
+	// channel display selection
+	logic [2:0] channel_sel; 
+	logic [7:0] selected_channel; // could contain any of the six colors
+
+	//threshold to check pixels
+	logic [7:0] lower_threshold; 
+	logic [7:0] upper_threshold;
+	logic mask;
+
 	assign channel_sel = sw[3:1]; 
 	// * 3'b000: green
 	// * 3'b001: red
@@ -108,7 +291,16 @@ module top_level(
 	assign upper_threshold = {sw[15:12],4'b0};
 
 
-	// update center of mass  
+	// thresholder  takes in channel and checks if its 
+	// in upper and lower and produces a mask
+	threshold mt(
+		.clk(clk_pixel), 
+		.rst(sys_rst_pixel), 
+		.pixel(selected_channel), 
+		.lower_bound(lower_threshold), 
+		.upper_bound(upper_threshold), 
+		.mask(mask)
+	);
 
 	// Indicate masks and channels using seven segment
 	logic [6:0] ss_c; 
@@ -124,18 +316,33 @@ module top_level(
 	);
 	assign ss0_c = ss_c;
 
+
+	// tally masked pixels and find their center of mass 
+	logic [10:0] x_com, x_com_calc;
+	logic [9:0] y_com, y_com_calc;
+	logic new_com;
+
+	center_of_mass com_m(
+		.clk(clk_pixel), 
+		.rst(sys_rst_pixel), 
+		.pixel_x(h_count), 
+		.pixel_y(v_count), 
+		.pixel_valid(mask), 
+		.calculate((new_frame)), 
+		.com_x(x_com_calc),
+		.com_y(y_com_calc), 
+		.com_valid(new_com)
+	);
+
+	// update center of mass  based on new_com signal
 	always_ff @(posedge clk_pixel) begin
-		if(sys_rst) begin
+		if(sys_rst_pixel) begin
 			x_com <= 0; 
 			y_com <= 0; 
-		end if(sig_btn_1) begin
-			popl <= v_count[3] && h_count[1];
-
-			if(active_draw && h_count < 1024 && v_count < 464) begin 
-				x_com <= h_count; 
-				y_com <= v_count;
-			end
-		end 
+		end if(new_com) begin 
+			x_com <= x_com_calc; 
+			y_com <= y_com_calc;
+		end			
 	end
 
 
@@ -146,30 +353,87 @@ module top_level(
 	// check bounds 
 	assign sprite_x = x_com > 128 ? x_com-128 : 0;
 	assign sprite_y = y_com > 128 ? y_com-128 : 0;
-
 	image_sprite #(
 		.WIDTH(256), 
 		.HEIGHT(256)
 	)
 	com_sprite_m (
 		.pixel_clk(clk_pixel),
-		.rst(sys_rst),
+		.rst(sys_rst_pixel),
 		.h_count(h_count), 
 		.v_count(v_count),	
 		.x(sprite_x), 
 		.y(sprite_y), 
-		.pop(popl),
+		.pop(1'b0),
 		.pixel_red(img_red), 
 		.pixel_green(img_green), 
 		.pixel_blue(img_blue)
 	);
 
+	//cross hair output
+	logic [7:0] ch_red, ch_green, ch_blue; 
 
-	logic [7:0] red, green, blue; 
+	//create crosshair on center of mass 
+	always_comb begin 
+		ch_red = ((v_count == y_com) || (h_count == x_com)) ? 8'hFF:8'h00;
+		ch_green = ((v_count == y_com) || (h_count == x_com)) ? 8'hFF:8'h00;
+		ch_blue = ((v_count == y_com) || (h_count == x_com)) ? 8'hFF:8'h00;
+	end
+
+	// video signals 
+	logic v_sync; 
+	logic h_sync; 
+	logic active_draw; 
+
+	logic new_frame; 
+	logic [5:0] frame_count; 
+
+
+	// video signal generator
+	video_sig_gen vsg(
+		.pixel_clk(clk_pixel),
+		.rst(sys_rst_pixel), 
+		.h_count(h_count), 
+		.v_count(v_count), 
+		.h_sync(h_sync), 
+		.v_sync(v_sync), 
+		.active_draw(active_draw),
+		.frame_count(frame_count)
+	); 
+
+	logic [7:0] img_red, img_blue, img_green;
+
+	// video mux
+	logic [1:0] background_choice; 
+	logic [1:0] target_choice; 
+	logic [7:0] red, green, blue;
+
+	assign background_choice = sw[5:4];
+	assign target_choice = sw[7:6];
+
+	//choose what background from the camera:
+    	// * 'b00:  normal camera out
+    	// * 'b01:  selected channel image in grayscale
+   	// * 'b10:  masked pixel (all on if 1, all off if 0)
+    	// * 'b11:  chroma channel with mask overtop as magenta
+    	//
+    	//then choose what to use with center of mass:
+    	// * 'b00: nothing
+    	// * 'b01: crosshair
+   	// * 'b10: sprite on top
+    	// * 'b11: nothing
 	
-	assign red = img_red; 
-	assign green = img_green; 
-	assign blue = img_blue;
+	video_mux mvm(
+		.background_choice(background_choice), 
+		.target_choice(target_choice), 
+		.camera_pixel({fb_red, fb_green, fb_blue}), 
+		.camera_y_channel(y), 
+		.selected_channel(selected_channel), 
+		.thresholded_pixel(mask),
+		.crosshair({ch_red, ch_green, ch_blue}),
+		.com_sprite_pixel({img_red, img_green, img_blue}),
+		.muxed_pixel({red, green, blue})
+	);
 
 	logic [9:0] tmds_10b [0:2]; 
 	logic tmds_signal [2:0]; 
@@ -177,7 +441,7 @@ module top_level(
 	// assign tmds_encoders 
     	tmds_encoder tmds_red(
         	.clk(clk_pixel),
-        	.rst(sys_rst),
+        	.rst(sys_rst_pixel),
         	.video_data(red),
         	.control(2'b0),
         	.video_enable(active_draw),
@@ -186,13 +450,13 @@ module top_level(
     	tmds_serializer red_ser(
         	.clk_pixel(clk_pixel),
         	.clk_5x(clk_5x),
-        	.rst(sys_rst),
+        	.rst(sys_rst_pixel),
        		.tmds_in(tmds_10b[2]),
         	.tmds_out(tmds_signal[2]));
 
     	tmds_encoder tmds_green(
  		.clk(clk_pixel),
-        	.rst(sys_rst),
+        	.rst(sys_rst_pixel),
         	.video_data(green),
         	.control(2'b0),
         	.video_enable(active_draw),
@@ -201,14 +465,14 @@ module top_level(
     	tmds_serializer green_ser(
 		.clk_pixel(clk_pixel),
 		.clk_5x(clk_5x),
-		.rst(sys_rst),
+		.rst(sys_rst_pixel),
 		.tmds_in(tmds_10b[1]),
 		.tmds_out(tmds_signal[1]));
 
     
 	tmds_encoder tmds_blue(
 		.clk(clk_pixel),
-		.rst(sys_rst),
+		.rst(sys_rst_pixel),
 		.video_data(blue),
 		.control({v_sync, h_sync}),
 		.video_enable(active_draw),
@@ -217,7 +481,7 @@ module top_level(
     	tmds_serializer blue_ser(
 		.clk_pixel(clk_pixel),
 		.clk_5x(clk_5x),
-		.rst(sys_rst),
+		.rst(sys_rst_pixel),
 		.tmds_in(tmds_10b[0]),
 		.tmds_out(tmds_signal[0]));
 
