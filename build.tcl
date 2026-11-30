@@ -2,7 +2,7 @@
 #set limits (don't change unless you're running local):
 #if running remote, increasing threads will potentially cause your code to submission to get bounced
 #due to a process watchdog.
-set_param general.maxThreads 6
+set_param general.maxThreads 12
 #Define target part and create output directory
 # The Bays3 uses this chip:
 # refers to the "speed grade" of the chip
