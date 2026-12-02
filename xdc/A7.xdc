@@ -56,8 +56,6 @@ set_property -dict { PACKAGE_PIN V17   IOSTANDARD LVCMOS33 } [get_ports { led[5]
 
 ## Pmod Camera A
 set_property -dict { PACKAGE_PIN K1    IOSTANDARD LVCMOS33 PULLTYPE PULLUP} [get_ports { i2c_sda }]; #IO_L23N_T3_35 Sch=jc[1]
-set_property -dict { PACKAGE_PIN F6    IOSTANDARD LVCMOS33 } [get_ports { cam_pwd }]; #IO_L19N_T3_VREF_35 Sch=jc[2]
-set_property -dict { PACKAGE_PIN J2    IOSTANDARD LVCMOS33 } [get_ports { cam_rst }]; #IO_L22N_T3_35 Sch=jc[3]
 set_property -dict { PACKAGE_PIN G6    IOSTANDARD LVCMOS33 } [get_ports { camera_d[7] }]; #IO_L19P_T3_35 Sch=jc[4]
 set_property -dict { PACKAGE_PIN E7    IOSTANDARD LVCMOS33 PULLTYPE PULLUP} [get_ports { i2c_scl }]; #IO_L6P_T0_35 Sch=jc[7]
 set_property -dict { PACKAGE_PIN J3    IOSTANDARD LVCMOS33 } [get_ports { cam_v_sync }]; #IO_L22P_T3_35 Sch=jc[8]
