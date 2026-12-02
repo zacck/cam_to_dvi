@@ -140,8 +140,8 @@ module top_level(
 	//Down sample data
 	// only take pixels that are a factor of 4 
 	// to reduce image to 320 * 180
-	logic sample_x_count;
-	logic sample_y_count;
+	logic [10:0] sample_x_count;
+	logic [9:0] sample_y_count;
 	always_ff @(posedge clk_camera) begin
 		if(sys_rst_camera) begin 
 			sample_x_count <= 4; 
@@ -156,14 +156,15 @@ module top_level(
 				valid_camera_mem <= 0; 
 			end
 			if(valid_camera_mem) begin 	
-				if(sample_y_count == 180) begin 
+				if(sample_y_count == 720) begin 
 				/* We are at the end of the frame 
 				 * reset addra and sample_y_count
-				 * sample_x_count*/
+				 * sample_x_count
+				 */
 					addra <= 0;
 					sample_y_count <= 4;
 					sample_x_count <= 4;
-				end else if (sample_x_count == 320) begin
+				end else if (sample_x_count == 1280) begin
 				/* We are the end of a line
 				* Reset sample_h_count 
 				* increment sample_y_count
