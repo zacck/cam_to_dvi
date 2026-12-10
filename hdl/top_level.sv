@@ -79,8 +79,7 @@ module top_level(
 	end
 
 	assign sys_rst_pixel = sys_rst_pixel_buf[0];
-
-	/*		
+	
 	always_ff @(posedge clk_camera) begin 
 		camera_d_buf <= {camera_d, camera_d_buf[1]}; 
 		cam_pclk_buf <= {cam_pclk, cam_pclk_buf[1]};
@@ -88,10 +87,9 @@ module top_level(
 		cam_v_sync_buf <= {cam_v_sync, cam_v_sync_buf[1]};
 		sys_rst_camera_buf <= {btn[0], sys_rst_camera_buf[1]};
 	end
-	*/
 	
-
-		
+	
+	/*	
 	fake_camera fc
 	(
 		.clk(clk_camera), 
@@ -101,9 +99,8 @@ module top_level(
 		.camera_data(camera_d_buf[0]), 
 		.camera_pclk(cam_pclk_buf[0])
 	);
+	*/
 	
-
-
 
 	assign sys_rst_camera = sys_rst_camera_buf[0] || !clk_camera_locked; 
 
@@ -140,49 +137,17 @@ module top_level(
 	//Down sample data
 	// only take pixels that are a factor of 4 
 	// to reduce image to 320 * 180
-	logic [10:0] sample_x_count;
-	logic [9:0] sample_y_count;
-	always_ff @(posedge clk_camera) begin
+	always_ff @(posedge clk_camera) begin 
 		if(sys_rst_camera) begin 
-			sample_x_count <= 4; 
-			sample_y_count <= 4;
-			addra <= 0;
-			valid_camera_mem <= 0;
-		end else begin
-			if((camera_h_count == sample_x_count) && (camera_v_count == sample_y_count)) begin
-				valid_camera_mem <= 1; 
-				camera_mem <= camera_pixel;
-			end else begin 
-				valid_camera_mem <= 0; 
-			end
-			if(valid_camera_mem) begin 	
-				if(sample_y_count == 720) begin 
-				/* We are at the end of the frame 
-				 * reset addra and sample_y_count
-				 * sample_x_count
-				 */
-					addra <= 0;
-					sample_y_count <= 4;
-					sample_x_count <= 4;
-				end else if (sample_x_count == 1280) begin
-				/* We are the end of a line
-				* Reset sample_h_count 
-				* increment sample_y_count
-				*/
-					addra <= addra + 1'b1;
-					sample_x_count <= 4; 
-					sample_y_count <= sample_y_count + 4;
-				end else begin
-				/* we are within a line 
-				* increment addr 
-				* increment sample_h_count
-				*/
-					sample_x_count <= sample_x_count + 4; 
-					addra <= addra + 1'b1; 
-				end 
-			end
+			valid_camera_mem <= 1'b0; 
+			addra <= '0; 
+		end else begin 
+			valid_camera_mem <= camera_valid && (camera_h_count[1:0] == 2'b00) && (camera_v_count[1:0] == 2'b00);
+
+			camera_mem  <= camera_pixel; 
+			addra <= (camera_v_count >> 2) * 320 + (camera_h_count >> 2) - 1;
 		end
-	end 
+	end
 
 
 	//RAM to write to FrameBuffer
@@ -547,7 +512,7 @@ module top_level(
 		.addra(bram_addr), 
 		.dina(24'b0), 
 		.clka(clk_camera), 
-		.wea(1'b1), 
+		.wea(1'b0), 
 		.ena(1'b1), 
 		.rsta(sys_rst_camera), 
 		.regcea(1'b1), 
@@ -592,7 +557,7 @@ module top_level(
 	
 
 	// debug signals 
-	//assign rgb0[0] = crw.bus_active; 
+	assign rgb0[0] = crw.bus_active; 
 	assign rgb0[2] = ~clk_camera_locked; 
 	assign rgb0[1] = 0; 
 
