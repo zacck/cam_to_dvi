@@ -54,10 +54,41 @@ synth_ip [get_ips]
 
 #Run Synthesis
 synth_design -top top_level -part $partNum -verbose
-#write_checkpoint -force $outputDir/post_synth.dcp
+write_checkpoint -force $outputDir/post_synth.dcp
 report_timing_summary -file $outputDir/post_synth_timing_summary.rpt
 report_utilization -file $outputDir/post_synth_util.rpt -hierarchical -hierarchical_depth 4 -hierarchical_min_primitive_count 0
 report_timing -file $outputDir/post_synth_timing.rpt
+
+# ------- ILA for I2C -------------
+create_debug_core u_ila_0 ila
+set_property C_DATA_DEPTH 65536 [get_debug_cores u_ila_0]
+
+# clock 
+set_property port_width 1 [get_debug_ports u_ila_0/clk]
+connect_debug_port u_ila_0/clk [get_nets clk_camera]
+
+# probe0 exists
+set_property  port_width 1 [get_debug_ports u_ila_0/probe0]
+connect_debug_port u_ila_0/probe0 [get_nets con_scl_i]
+
+# create, size, connect probes
+create_debug_port u_ila_0 probe
+set_property port_width 1 [get_debug_ports u_ila_0/probe1] 
+connect_debug_port u_ila_0/probe1  [get_nets con_scl_t]
+
+create_debug_port u_ila_0 probe
+set_property port_width 1 [get_debug_ports u_ila_0/probe2] 
+connect_debug_port u_ila_0/probe2  [get_nets con_sda_i]
+
+create_debug_port u_ila_0 probe
+set_property port_width 1 [get_debug_ports u_ila_0/probe3] 
+connect_debug_port u_ila_0/probe3  [get_nets con_sda_t]
+
+create_debug_port u_ila_0 probe
+set_property port_width 1 [get_debug_ports u_ila_0/probe4] 
+connect_debug_port u_ila_0/probe4  [get_nets crw/sccb_c/bus_active_reg_reg_0]
+# ----- End I2C ILA ---------------------------------
+
 
 #run optimization
 opt_design
@@ -85,5 +116,6 @@ report_drc -file $outputDir/post_imp_drc.rpt
 #set_property SEVERITY {Warning} [get_drc_checks NSTD-1]
 #write_verilog -force $outputDir/cpu_impl_netlist.v -mode timesim -sdf_anno true
 write_bitstream -force $outputDir/final.bit
+write_debug_probes  -force $outputDir/final.ltx
 
 
