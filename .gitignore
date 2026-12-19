@@ -1,5 +1,4 @@
-obj/*.rpt
-obj/*.bit
+obj/*.*
 sim_build/
 sim/__pycache__/
 .Xil

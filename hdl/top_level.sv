@@ -291,7 +291,7 @@ module top_level (
   assign ss0_c = ss_c;
 
 
-  // tally masked pixels and find their center of mass 
+  // tally masked pixels and find their center of mass
   logic [10:0] x_com, x_com_calc;
   logic [9:0] y_com, y_com_calc;
   logic new_com;
