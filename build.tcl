@@ -41,7 +41,7 @@ if {[llength $sources_mem] > 0} {
 # set the part number so Vivado knows how to build (each FPGA is different)
 set_part $partNum
 
-# Read in and synthesize all IP (first used in week 04!)
+# Read in and synthesize all IP
 set sources_ip [ glob -nocomplain -directory ./ip -tails * ]
 puts $sources_ip
 foreach ip_source $sources_ip {

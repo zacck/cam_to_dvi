@@ -18,6 +18,8 @@ module top_level (
     input wire cam_h_sync,
     input wire cam_v_sync,
     input wire cam_pclk,
+    input wire cam_rst,
+    input wire cam_pwdn,
     inout wire i2c_scl,
     inout wire i2c_sda,
 
@@ -65,7 +67,6 @@ module top_level (
 
   // Drive camera xclk
   assign cam_xclk = clk_xc;
-
   // Input from the Camera
   // Use synchronizers for metastability
   logic [7:0] camera_d_buf[1:0];
@@ -81,7 +82,6 @@ module top_level (
 
   assign sys_rst_pixel = sys_rst_pixel_buf[0];
 
-  /*
   always_ff @(posedge clk_camera) begin
     camera_d_buf <= {camera_d, camera_d_buf[1]};
     cam_pclk_buf <= {cam_pclk, cam_pclk_buf[1]};
@@ -89,9 +89,10 @@ module top_level (
     cam_v_sync_buf <= {cam_v_sync, cam_v_sync_buf[1]};
     sys_rst_camera_buf <= {btn[0], sys_rst_camera_buf[1]};
   end
-  */
 
 
+
+  /*
   fake_camera fc (
       .clk(clk_camera),
       .rst(sys_rst_camera),
@@ -100,6 +101,7 @@ module top_level (
       .camera_data(camera_d_buf[0]),
       .camera_pclk(cam_pclk_buf[0])
   );
+  */
 
 
   assign sys_rst_camera = sys_rst_camera_buf[0] || !clk_camera_locked;
@@ -597,13 +599,42 @@ module top_level (
   // debug signals 
   assign rgb0[0] = crw.bus_active; //crw/sccb_c/bus_active_reg_i_1_n_0 crw/sccb_c/bus_active_reg_reg_0 
   assign rgb0[2] = ~clk_camera_locked;
-  assign rgb0[1] = 0;
 
-  assign led[0] = ~cam_h_sync_buf[0];
-  assign led[1] = ~cam_v_sync_buf[0];
-  assign led[2] = cam_pclk_buf[0];
-  assign led[3] = cr_init_valid;
-  assign led[4] = cr_init_ready;
-  assign led[5] = c_r;
+  //green latches on missed acks 
+  logic nack_seen;
+  always_ff @(posedge clk_camera) begin
+    if (sys_rst_camera || camera_setup_btn_buf[0]) nack_seen <= 1'b0;
+    else if (crw.missed_ack) nack_seen <= 1'b1;
+  end
+  assign rgb0[1] = nack_seen;
+
+  //blink led 2 with pclk
+  logic pclk_d;
+  logic [24:0] pclk_cnt = '0;
+  always_ff @(posedge clk_camera) begin
+    pclk_d <= cam_pclk_buf[0];
+    if (cam_pclk_buf[0] && !pclk_d) pclk_cnt <= pclk_cnt + 1;
+  end
+
+  logic [9:0] nack_cnt;
+  always_ff @(posedge clk_camera) begin
+    if (sys_rst_camera || camera_setup_btn_buf[0]) nack_cnt <= '0;
+    else if (crw.missed_ack && nack_cnt != '1) nack_cnt <= nack_cnt + 1;
+  end
+
+  logic [22:0] cam_rst_cnt = '0;
+  always_ff @(posedge clk_camera) begin
+    if (!clk_camera_locked) cam_rst_cnt <= '0;
+    else if (!cam_rst_cnt[22]) cam_rst_cnt <= cam_rst_cnt + 1;
+  end
+  assign cam_rst  = cam_rst_cnt[22];
+  assign cam_pwdn = ~cam_rst_cnt[21] && ~cam_rst_cnt[22];
+
+  assign led[0]   = ~cam_h_sync_buf[0];
+  assign led[1]   = ~cam_v_sync_buf[0];
+  assign led[2]   = pclk_cnt[24];
+  assign led[3]   = (nack_cnt >= 908);
+  assign led[4]   = cr_init_ready;
+  assign led[5]   = c_r;
 endmodule
 `default_nettype wire
