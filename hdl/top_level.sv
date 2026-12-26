@@ -18,8 +18,8 @@ module top_level (
     input wire cam_h_sync,
     input wire cam_v_sync,
     input wire cam_pclk,
-    input wire cam_rst,
-    input wire cam_pwdn,
+    output wire cam_rst,
+    output wire cam_pwdn,
     inout wire i2c_scl,
     inout wire i2c_sda,
 
@@ -144,7 +144,8 @@ module top_level (
       valid_camera_mem <= 1'b0;
       addra <= '0;
     end else begin
-      valid_camera_mem <= camera_valid && (camera_h_count[1:0] == 2'b00) && (camera_v_count[1:0] == 2'b00);
+      valid_camera_mem <= camera_valid && (camera_h_count[1:0] == 2'b00) &&
+      (camera_v_count[1:0] == 2'b00) && (camera_h_count <= 1280) && (camera_v_count < 720);
 
       camera_mem <= camera_pixel;
       addra <= (camera_v_count >> 2) * 320 + (camera_h_count >> 2) - 1;
