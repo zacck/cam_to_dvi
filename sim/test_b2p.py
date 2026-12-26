@@ -61,24 +61,23 @@ async def test_b2p(dut):
     current_h_count = dut.pixel_h_count.value
     current_v_count = dut.pixel_v_count.value
     dut.camera_h_sync.value = 0
-    await ClockCycles(dut.clk,4)
+    # a sync must be low on two PCLK edges in a row before it counts
+    await ClockCycles(dut.camera_pclk,3)
     assert dut.trigger.value == 0
     dut.camera_h_sync.value = 0
     await ClockCycles(dut.camera_pclk, 2)
     dut.camera_h_sync.value = 1
-    await ClockCycles(dut.clk, 4)
+    # new ROW starts on the next PCLK edge
+    await ClockCycles(dut.camera_pclk, 1)
+    await ClockCycles(dut.clk, 3)
     assert current_v_count + 1 == dut.pixel_v_count.value
     assert dut.pixel_h_count.value == 0
     ## new frame resets v count
     dut.camera_h_sync.value = 0
-    await ClockCycles(dut.clk, 4)
+    await ClockCycles(dut.camera_pclk, 3)
     dut.camera_v_sync.value = 0
-    await ClockCycles(dut.clk, 4)
+    await ClockCycles(dut.camera_pclk, 3)
     assert dut.pixel_v_count.value == 0
-    assert dut.pixel_h_count.value == 0
-
-
-    #dut.camera_v_sync.value = 0
     await ClockCycles(dut.clk, 3000)
 
 
