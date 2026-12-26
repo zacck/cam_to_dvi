@@ -375,6 +375,7 @@ module top_level (
       .h_sync(h_sync),
       .v_sync(v_sync),
       .active_draw(active_draw),
+      .new_frame(new_frame),
       .frame_count(frame_count)
   );
 
