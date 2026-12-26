@@ -94,10 +94,14 @@ module center_of_mass (
         local_valid <= 1'b0;
         if (pixel_valid) begin
           m_total <= m_total + 1;
+          /* Filling the upper bit with 0  so we have 32 bits*/
           x_com_total <= x_com_total + {{(32 - 11) {1'b0}}, pixel_x};
           y_com_total <= y_com_total + {{(32 - 10) {1'b0}}, pixel_y};
         end
       end else if (state == AVERAGING) begin
+        x_com_total <= '0;
+        y_com_total <= '0;
+        m_total <= '0;
         if (divide_x_done) local_div_x_done <= 1'b1;
         if (divide_y_done) local_div_y_done <= 1'b1;
 
