@@ -32,8 +32,7 @@ module pixel_reconstruct #(
 
 
   // true on posedge of pclk, and h_sycn and v_sycn
-  logic camera_sample_valid, camera_s_v;
-  assign camera_sample_valid = camera_s_v;
+  logic camera_sample_valid;
 
   // hold a trigger
   logic trigger;
@@ -90,7 +89,7 @@ module pixel_reconstruct #(
 
       data_d <= camera_data;
 
-      //syncs only on clock edges 
+      //syncs only on clock edges
       if (pclk_rise) begin
         hs_last <= camera_h_sync;
         vs_last <= camera_v_sync;
@@ -99,9 +98,9 @@ module pixel_reconstruct #(
       end
 
       // Monitor  pclk rising edge
-      camera_s_v <= pclk_rise && (camera_h_sync || hs_last) && (camera_v_sync || vs_last);
+      camera_sample_valid <= pclk_rise && (camera_h_sync || hs_last) && (camera_v_sync || vs_last);
 
-      pclk_edge  <= camera_pclk == 1 && pclk_prev == 0;
+      pclk_edge <= camera_pclk == 1 && pclk_prev == 0;
 
       // state based pixel work
       if (state == RESET) begin
@@ -121,8 +120,8 @@ module pixel_reconstruct #(
       end
 
 
-      // When we get a valid sample 
-      // Store the last sample 
+      // When we get a valid sample
+      // Store the last sample
       // if we have a half pixel ready, beam out a pixel and
       // post pixel valid
       if (camera_sample_valid) begin
