@@ -21,7 +21,15 @@ module pixel_reconstruct #(
   logic pclk_edge;
   logic hsync_prev;
   logic hsync_negedge;
-  logic last_valid_hs;
+
+  logic [7:0] data_d;
+  logic hs_d, vs_d;
+
+  // sync level at the last pckl rising 
+  logic hs_last, vs_last;
+  logic pclk_rise;
+  assign pclk_rise = camera_pclk == 1 && pclk_prev == 0;
+
 
   // true on posedge of pclk, and h_sycn and v_sycn
   logic camera_sample_valid, camera_s_v;
@@ -29,7 +37,7 @@ module pixel_reconstruct #(
 
   // hold a trigger
   logic trigger;
-  assign trigger = camera_h_sync == 1 && camera_v_sync == 1;
+  assign trigger = hs_d == 1 && vs_d == 1;
 
 
 
@@ -60,8 +68,7 @@ module pixel_reconstruct #(
         RESET: next_state = trigger ? START_ROW : state;
         START_ROW: next_state = half_pixel_ready ? IN_ROW : state;
         IN_ROW: next_state = trigger == 0 ? END_ROW : state;
-        END_ROW:
-        next_state = camera_h_sync == 1 ? START_ROW : camera_v_sync == 0 ? END_FRAME : state;
+        END_ROW: next_state = hs_d == 1 ? START_ROW : vs_d == 0 ? END_FRAME : state;
         END_FRAME: next_state = trigger ? START_ROW : state;
         default: next_state = RESET;
       endcase
@@ -81,10 +88,20 @@ module pixel_reconstruct #(
       // store pclk
       pclk_prev <= camera_pclk;
 
-      // Monitor  pclk rising edge
-      camera_s_v <= camera_pclk == 1 && pclk_prev == 0 && camera_h_sync == 1 && camera_v_sync == 1;
+      data_d <= camera_data;
 
-      pclk_edge <= camera_pclk == 1 && pclk_prev == 0;
+      //syncs only on clock edges 
+      if (pclk_rise) begin
+        hs_last <= camera_h_sync;
+        vs_last <= camera_v_sync;
+        vs_d <= camera_v_sync || vs_last;
+        hs_d <= camera_h_sync || hs_last;
+      end
+
+      // Monitor  pclk rising edge
+      camera_s_v <= pclk_rise && (camera_h_sync || hs_last) && (camera_v_sync || vs_last);
+
+      pclk_edge  <= camera_pclk == 1 && pclk_prev == 0;
 
       // state based pixel work
       if (state == RESET) begin
@@ -97,9 +114,8 @@ module pixel_reconstruct #(
         end else begin
           pixel_valid <= 0;
         end
-      end else if (state == END_ROW) begin
-        if (camera_h_sync == 0 && last_valid_hs == 1 && pclk_posedge)
-          pixel_v_count <= pixel_v_count + 1;
+        // leaving the row count it once only
+        if (trigger == 0) pixel_v_count <= pixel_v_count + 1;
       end else if (state == END_FRAME) begin
         pixel_v_count <= 0;
       end
@@ -110,18 +126,16 @@ module pixel_reconstruct #(
       // if we have a half pixel ready, beam out a pixel and
       // post pixel valid
       if (camera_sample_valid) begin
-        last_sampled_data <= camera_data;
+        last_sampled_data <= data_d;
         if (half_pixel_ready == 1) begin
           half_pixel_ready <= 0;
-          pixel_data <= {last_sampled_data, camera_data};
+          pixel_data <= {last_sampled_data, data_d};
         end else begin
           half_pixel_ready <= 1;
         end
-      end
-
-      // store hs at pclk posedge 
-      if (pclk_posedge) begin
-        last_valid_hs <= camera_h_sync;
+      end else if (!hs_d) begin
+        // realingnn first byte at the start of every row
+        half_pixel_ready <= 0;
       end
     end
   end
